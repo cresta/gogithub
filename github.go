@@ -23,6 +23,8 @@ type GitHub interface {
 	// CreatePullRequest creates a PR of your current branch.  It assumes there is a remote branch with the
 	// exact same name.  It will fail if you're already on master or main.
 	CreatePullRequest(ctx context.Context, remoteRepositoryId graphql.ID, baseRefName string, remoteRefName string, title string, body string) (int64, error)
+	// CreateDraftPullRequest creates a draft PR with the same requirements as CreatePullRequest.
+	CreateDraftPullRequest(ctx context.Context, remoteRepositoryId graphql.ID, baseRefName string, remoteRefName string, title string, body string) (int64, error)
 	// RepositoryInfo returns special information about a remote repository
 	RepositoryInfo(ctx context.Context, owner string, name string) (*RepositoryInfo, error)
 	// FindPRForBranch returns the PR for this branch
@@ -507,8 +509,16 @@ func (g *GithubGraphqlAPI) Self(ctx context.Context) (string, error) {
 }
 
 func (g *GithubGraphqlAPI) CreatePullRequest(ctx context.Context, remoteRepositoryId graphql.ID, baseRefName string, remoteRefName string, title string, body string) (int64, error) {
+	return g.createPullRequest(ctx, remoteRepositoryId, baseRefName, remoteRefName, title, body, false)
+}
+
+func (g *GithubGraphqlAPI) CreateDraftPullRequest(ctx context.Context, remoteRepositoryId graphql.ID, baseRefName string, remoteRefName string, title string, body string) (int64, error) {
+	return g.createPullRequest(ctx, remoteRepositoryId, baseRefName, remoteRefName, title, body, true)
+}
+
+func (g *GithubGraphqlAPI) createPullRequest(ctx context.Context, remoteRepositoryId graphql.ID, baseRefName string, remoteRefName string, title string, body string, draft bool) (int64, error) {
 	defer g.findPrCache.Clear()
-	g.Logger.Debug("creating pull request", zap.Any("remoteRepositoryId", remoteRepositoryId), zap.String("baseRefName", baseRefName), zap.String("remoteRefName", remoteRefName), zap.String("title", title), zap.String("body", body))
+	g.Logger.Debug("creating pull request", zap.Any("remoteRepositoryId", remoteRepositoryId), zap.String("baseRefName", baseRefName), zap.String("remoteRefName", remoteRefName), zap.String("title", title), zap.String("body", body), zap.Bool("draft", draft))
 	defer g.Logger.Debug("done creating pull request")
 	var ret createPullRequest
 	if err := g.ClientV4.Mutate(ctx, &ret, githubv4.CreatePullRequestInput{
@@ -517,6 +527,7 @@ func (g *GithubGraphqlAPI) CreatePullRequest(ctx context.Context, remoteReposito
 		HeadRefName:  githubv4.String(remoteRefName),
 		Title:        githubv4.String(title),
 		Body:         githubv4.NewString(githubv4.String(body)),
+		Draft:        githubv4.NewBoolean(githubv4.Boolean(draft)),
 	}, nil); err != nil {
 		return 0, fmt.Errorf("failed to create pull request: %w", err)
 	}
